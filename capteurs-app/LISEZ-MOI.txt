@@ -1,0 +1,13 @@
+OPTION A - Sans rien installer (GitHub Actions)
+1. Créez un dépôt GitHub et envoyez-y tout le contenu de ce dossier (y compris .github).
+2. Onglet "Actions" > "Build APK" > attendez ~5 min.
+3. Téléchargez l'artefact "capteurs-apk" (zip contenant app-debug.apk).
+4. Copiez l'APK sur le téléphone Android et installez-le (autorisez les sources inconnues).
+
+OPTION B - En local (Node 18+, Java 17, Android Studio)
+  npm install
+  npx cap add android
+  npx cap sync android
+  npx cap open android     (puis Build > Build APK)
+
+Pour modifier l'app : éditez www/index.html puis relancez la construction.

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b5fff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Capteurs en temps réel</title>
+<style>
+:root{--bg:#f2f4f8;--card:#fff;--txt:#14181f;--mut:#6b7280;--acc:#0b5fff;--ok:#16a34a;--ko:#dc2626;--line:#e5e7eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#181c23;--txt:#f1f3f6;--mut:#8b93a1;--acc:#5b93ff;--line:#262b34}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);padding:env(safe-area-inset-top) 14px calc(env(safe-area-inset-bottom) + 14px)}
+header{display:flex;justify-content:space-between;align-items:center;padding:16px 2px 8px}
+h1{font-size:20px;margin:0}
+.status{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mut)}
+.dot.on{background:var(--ok)}.dot.off{background:var(--ko)}
+.card{background:var(--card);border-radius:16px;padding:14px 16px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.card.inactive{opacity:.5}
+.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.head b{font-size:16px}
+.badge{font-size:12px;padding:3px 10px;border-radius:99px;background:var(--line);color:var(--mut)}
+.badge.act{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.m{padding:8px 2px;border-radius:12px;background:var(--bg)}
+.m small{display:block;color:var(--mut);font-size:12px}
+.v{font-size:26px;font-weight:700;margin:4px 0 0;font-variant-numeric:tabular-nums}
+.u{font-size:12px;color:var(--mut)}
+button{font:inherit;border:0;border-radius:12px;padding:10px 14px;background:var(--acc);color:#fff;cursor:pointer}
+button.sec{background:var(--line);color:var(--txt)}
+#cfg{display:none}
+#cfg.open{display:block}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--txt)}
+.f3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.foot{text-align:center;color:var(--mut);font-size:12px;margin-top:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Capteurs</h1>
+  <div class="status"><span class="dot" id="dot"></span><span id="st">…</span></div>
+</header>
+
+<main id="list"></main>
+<div class="foot" id="last">Dernière mesure : –</div>
+
+<div style="display:flex;gap:8px;margin-top:14px">
+  <button onclick="refresh()" style="flex:1">Actualiser</button>
+  <button class="sec" onclick="document.getElementById('cfg').classList.toggle('open')">⚙ Réglages</button>
+</div>
+
+<section class="card" id="cfg">
+  <label>Channel ID ThingSpeak</label>
+  <input id="channel" inputmode="numeric" placeholder="ex : 1234567">
+  <label>Read API Key (vide si canal public)</label>
+  <input id="key" placeholder="XXXXXXXXXXXXXXXX">
+  <label>Champs du capteur 1 (débit / pression / volume)</label>
+  <div class="f3">
+    <input id="f1" type="number" min="1" max="8" value="1">
+    <input id="f2" type="number" min="1" max="8" value="2">
+    <input id="f3" type="number" min="1" max="8" value="3">
+  </div>
+  <label>Rafraîchissement (secondes, min. 15)</label>
+  <input id="every" type="number" min="15" value="15">
+  <button style="margin-top:14px;width:100%" onclick="save()">Enregistrer</button>
+</section>
+
+<script>
+// ---- Configuration des capteurs (modifiez ici pour activer les capteurs 2 et 3 plus tard)
+const SENSORS = [
+  {name:"Capteur 1", active:true},
+  {name:"Capteur 2", active:false},
+  {name:"Capteur 3", active:false}
+];
+const UNITS = {debit:"L/min", pression:"bar", volume:"L"};
+
+let cfg = {channel:"", key:"", f:[1,2,3], every:15};
+try{ cfg = Object.assign(cfg, JSON.parse(localStorage.getItem("cfg")||"{}")); }catch(e){}
+let timer;
+
+const $ = id => document.getElementById(id);
+
+function render(values){
+  $("list").innerHTML = SENSORS.map((s,i)=>{
+    const v = s.active && values ? values : null;
+    const cell = (label,key,idx)=>`<div class="m"><small>${label}</small>
+      <div class="v">${v && v[idx]!=null ? v[idx] : "–"}</div><span class="u">${UNITS[key]}</span></div>`;
+    return `<div class="card ${s.active?"":"inactive"}">
+      <div class="head"><b>${s.name}</b><span class="badge ${s.active?"act":""}">${s.active?"Actif":"Inactif"}</span></div>
+      <div class="row">${cell("Débit "+(i+1),"debit",0)}${cell("Pression "+(i+1),"pression",1)}${cell("Volume "+(i+1),"volume",2)}</div>
+    </div>`;
+  }).join("");
+}
+
+function setStatus(state,text){
+  $("dot").className = "dot "+state; $("st").textContent = text;
+}
+
+async function refresh(){
+  if(!cfg.channel){ setStatus("off","Non configuré"); $("cfg").classList.add("open"); return; }
+  try{
+    let url = `https://api.thingspeak.com/channels/${cfg.channel}/feeds/last.json` + (cfg.key?`?api_key=${cfg.key}`:"");
+    const r = await fetch(url, {cache:"no-store"});
+    if(!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    const fmt = x => (x===null||x===undefined||x==="") ? null : (isNaN(parseFloat(x)) ? x : parseFloat(x).toFixed(2));
+    render(cfg.f.map(n => fmt(d["field"+n])));
+    const t = new Date(d.created_at);
+    $("last").textContent = "Dernière mesure : " + t.toLocaleString("fr-FR");
+    const age = (Date.now()-t)/1000;
+    age>300 ? setStatus("off","Pas de données récentes") : setStatus("on","En direct");
+  }catch(e){
+    setStatus("off","Erreur de connexion");
+  }
+}
+
+function start(){
+  clearInterval(timer);
+  timer = setInterval(refresh, Math.max(15,cfg.every)*1000);
+  refresh();
+}
+
+function save(){
+  cfg = {channel:$("channel").value.trim(), key:$("key").value.trim(),
+         f:[+$("f1").value,+$("f2").value,+$("f3").value], every:+$("every").value||15};
+  try{ localStorage.setItem("cfg", JSON.stringify(cfg)); }catch(e){}
+  $("cfg").classList.remove("open");
+  start();
+}
+
+$("channel").value = cfg.channel; $("key").value = cfg.key;
+$("f1").value = cfg.f[0]; $("f2").value = cfg.f[1]; $("f3").value = cfg.f[2]; $("every").value = cfg.every;
+render(null);
+start();
+</script>
+</body>
+</html>
